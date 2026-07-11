@@ -63,56 +63,68 @@ namespace PokerPredictor.Capture
             public uint[] bmiColors;
         }
 
+        [DllImport("user32.dll")]
+        public static extern int GetSystemMetrics(int nIndex);
+
+        public const int SM_CXSCREEN = 0;
+        public const int SM_CYSCREEN = 1;
+
         /// <summary>
         /// Captures a specific region of the desktop screen and returns it as a Texture2D.
         /// Ensure to Destroy() the returned Texture2D when done to prevent memory leaks.
         /// </summary>
         public static Texture2D CaptureRegion(int x, int y, int width, int height)
         {
-            IntPtr desktopWindow = GetDesktopWindow();
-            IntPtr windowDC = GetWindowDC(desktopWindow);
+            // IntPtr.Zero gets the device context for the entire screen
+            IntPtr windowDC = GetWindowDC(IntPtr.Zero);
             IntPtr memDC = CreateCompatibleDC(windowDC);
             IntPtr memBmp = CreateCompatibleBitmap(windowDC, width, height);
             IntPtr oldBmp = SelectObject(memDC, memBmp);
 
-            // Copy from screen to memory DC
-            BitBlt(memDC, 0, 0, width, height, windowDC, x, y, SRCCOPY);
+            // Copy from screen to memory DC. 
+            int SRCCOPY = 0x00CC0020;
+            int CAPTUREBLT = 0x40000000;
+            BitBlt(memDC, 0, 0, width, height, windowDC, x, y, SRCCOPY | CAPTUREBLT);
+
+            // IMPORTANT: Deselect the bitmap before calling GetDIBits
+            SelectObject(memDC, oldBmp);
 
             // Setup BITMAPINFO
             BITMAPINFO bmi = new BITMAPINFO();
             bmi.bmiHeader.biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER));
             bmi.bmiHeader.biWidth = width;
-            bmi.bmiHeader.biHeight = height; // positive means bottom-up, which is fine, but we will have to flip it or just handle it in Texture2D
+            bmi.bmiHeader.biHeight = height; 
             bmi.bmiHeader.biPlanes = 1;
-            bmi.bmiHeader.biBitCount = 32; // 32 bits per pixel (BGRA)
-            bmi.bmiHeader.biCompression = 0; // BI_RGB
+            bmi.bmiHeader.biBitCount = 32; 
+            bmi.bmiHeader.biCompression = 0; 
             bmi.bmiHeader.biSizeImage = (uint)(width * height * 4);
 
             byte[] bits = new byte[bmi.bmiHeader.biSizeImage];
 
             // Get bits
-            GetDIBits(memDC, memBmp, 0, (uint)height, bits, ref bmi, DIB_RGB_COLORS);
+            int result = GetDIBits(memDC, memBmp, 0, (uint)height, bits, ref bmi, DIB_RGB_COLORS);
+            if (result == 0)
+            {
+                Debug.LogError("[ScreenCapturer] GetDIBits failed to read pixels.");
+            }
 
             // Cleanup GDI objects
-            SelectObject(memDC, oldBmp);
             DeleteObject(memBmp);
             DeleteDC(memDC);
-            ReleaseDC(desktopWindow, windowDC);
+            ReleaseDC(IntPtr.Zero, windowDC);
 
-            // Convert BGRA to RGBA (Texture2D expects RGBA in Unity)
+            // Convert BGRA to RGBA to ensure maximum compatibility in Unity
             for (int i = 0; i < bits.Length; i += 4)
             {
                 byte b = bits[i];
-                // bits[i+1] is G, which is fine
                 byte r = bits[i + 2];
-                // bits[i+3] is A, which is fine
                 
                 bits[i] = r;
                 bits[i + 2] = b;
                 bits[i + 3] = 255; // Set alpha to fully opaque
             }
 
-            // Create Unity Texture2D
+            // Create Unity Texture2D with widely supported RGBA32
             Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
             tex.LoadRawTextureData(bits);
             tex.Apply();

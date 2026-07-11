@@ -23,9 +23,9 @@ public class GameMain : MonoBehaviour
         cardRecognizer = new CardRecognizer();
         Debug.Log("Poker Predictor Initialized.");
         
-        // Calculate bottom-center coordinates based on primary screen resolution
-        int screenWidth = Screen.currentResolution.width;
-        int screenHeight = Screen.currentResolution.height;
+        // Calculate bottom-center coordinates using Windows API to match BitBlt's coordinate system exactly.
+        int screenWidth = ScreenCapturer.GetSystemMetrics(ScreenCapturer.SM_CXSCREEN);
+        int screenHeight = ScreenCapturer.GetSystemMetrics(ScreenCapturer.SM_CYSCREEN);
         
         captureX = (screenWidth / 2) - (captureWidth / 2);
         captureY = screenHeight - captureHeight; // Bottom edge
